@@ -25,6 +25,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
@@ -253,18 +254,7 @@ Full docs can be found at github.com/aws/amazon-` + binName
 	}
 
 	ctx := context.Background()
-	cfg, err := config.LoadDefaultConfig(ctx,
-		config.WithSharedConfigProfile(
-			aws.ToString(
-				cli.StringMe(flags[profile]),
-			),
-		),
-		config.WithRegion(
-			aws.ToString(
-				cli.StringMe(flags[region]),
-			),
-		),
-	)
+	cfg, err := loadAWSConfig(ctx, aws.ToString(cli.StringMe(flags[profile])), aws.ToString(cli.StringMe(flags[region])))
 	if err != nil {
 		fmt.Printf("Failed to load default AWS configuration: %s\n", err.Error())
 		os.Exit(1)
@@ -507,6 +497,21 @@ Full docs can be found at github.com/aws/amazon-` + binName
 		log.Printf("%d entries were truncated, increase --%s to see more", itemsTruncated, maxResults)
 	}
 	shutdown()
+}
+
+func loadAWSConfig(ctx context.Context, profile, region string) (aws.Config, error) {
+	return config.LoadDefaultConfig(ctx,
+		config.WithSharedConfigProfile(profile),
+		config.WithRegion(region),
+		config.WithAssumeRoleCredentialOptions(func(options *stscreds.AssumeRoleOptions) {
+			options.TokenProvider = func() (string, error) {
+				fmt.Fprint(os.Stderr, "Assume role MFA token code: ")
+				var token string
+				_, err := fmt.Fscanln(os.Stdin, &token)
+				return token, err
+			}
+		}),
+	)
 }
 
 func hydrateCaches(ctx context.Context, instanceSelector selector.Selector) (errs error) {
